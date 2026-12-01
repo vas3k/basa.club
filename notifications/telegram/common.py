@@ -1,9 +1,11 @@
 import logging
+import time
 
 import requests
 from django.conf import settings
 from django.template import loader
 from django.template.defaultfilters import truncatechars_html
+from urllib3.exceptions import ConnectTimeoutError, MaxRetryError
 
 log = logging.getLogger(__name__)
 
@@ -65,11 +67,20 @@ def telegram_api(method, payload):
         return None
 
     log.info("Telegram: %s to %s", method, payload.get("chat_id"))
-    try:
-        response = requests.post(f"{TELEGRAM_API}{token}/{method}", json=payload, timeout=15)
-    except requests.RequestException:
-        log.exception("Telegram request failed: %s", method)
-        raise
+    for attempt in range(3):
+        try:
+            response = requests.post(f"{TELEGRAM_API}{token}/{method}", json=payload, timeout=(5, 15))
+            break
+        except requests.RequestException as error:
+            cause = error.args[0] if error.args else None
+            connection_failed = isinstance(error, requests.ConnectTimeout) or (
+                isinstance(cause, MaxRetryError) and isinstance(cause.reason, ConnectTimeoutError)
+            )
+            if not connection_failed or attempt == 2:
+                raise RuntimeError(f"Telegram {method} failed: {type(error).__name__}") from None
+            delay = attempt + 1
+            log.warning("Telegram %s connection failed; retrying in %s seconds (%s/2)", method, delay, attempt + 1)
+            time.sleep(delay)
 
     try:
         data = response.json()
