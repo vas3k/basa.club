@@ -149,6 +149,10 @@ class Item(SoftDeleteMixin, models.Model):
         return present_contacts(self.contacts)
 
     @property
+    def is_rejected(self):
+        return self.visibility == self.VISIBILITY_DRAFT and bool(self.moderator_comment)
+
+    @property
     def is_expired(self):
         return bool(self.expires_at and self.expires_at <= timezone.now())
 

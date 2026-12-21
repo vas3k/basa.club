@@ -2,22 +2,26 @@
 
 {% block item %}
     <div class="item-page">
-        <article class="block stack item-show{% if item.visibility == "draft" %} item-draft{% endif %}{% if show_owner_actions or show_admin_actions %}{% if item.visibility != "visible" or item.is_expired %} item-inactive{% endif %}{% endif %}">
+        <article class="block stack item-show{% if item.is_rejected %} item-rejected{% elif item.visibility == "draft" %} item-draft{% endif %}{% if show_owner_actions or show_admin_actions %}{% if item.visibility != "visible" or item.is_expired %} item-inactive{% endif %}{% endif %}">
+            {% if item.is_rejected %}
+                <div class="item-moderator-comment">
+                    <strong>Модератор отклонил пост</strong>
+                    <div>{{ item.moderator_comment }}</div>
+                    {% if show_owner_actions %}
+                        <small>Этот черновик нельзя редактировать или опубликовать повторно.
+                            <a href="{% url "item_create" %}">Создайте новый пост</a> и напишите его заново с учётом замечаний.
+                            Часть текста можно скопировать отсюда.</small>
+                    {% endif %}
+                </div>
+            {% endif %}
             <div class="item-header">
                 {% include "items/widgets/tags.html" %}
             </div>
 
             <div class="item-main">
-                {% if item.moderator_comment %}
-                    <div class="item-moderator-comment">
-                        <div class="item-moderator-comment-icon" aria-hidden="true">⛔</div>
-                        <div class="item-moderator-comment-text">{{ item.moderator_comment }}</div>
-                    </div>
-                {% endif %}
-
                 <div class="item-title-row">
                     <h1 class="item-show-title {% text_length_class item.title_with_prefix "item-show-title-normal" 50 "item-show-title-medium" 100 "item-show-title-small" %}">{% include "items/widgets/title.html" %}</h1>
-                    {% item_upvote item %}
+                    {% if not item.is_rejected %}{% item_upvote item %}{% endif %}
                 </div>
 
                 {% include "items/widgets/badges.html" %}
@@ -59,7 +63,7 @@
                             <span title="{% if item.is_expired %}Истекло{% else %}Актуально до{% endif %}">{% if item.is_expired %}⌛{% else %}⏳{% endif %} {{ item.expires_at|date:"j E Y" }}</span>
                         {% endif %}
                     </div>
-                    {% include "items/widgets/actions.html" %}
+                    {% if not item.is_rejected %}{% include "items/widgets/actions.html" %}{% endif %}
                 </div>
             </div>
         </article>

@@ -38,7 +38,7 @@
                     {% include "comments/comment.html" with comment=node.comment replies=node.replies %}
                 {% endfor %}
 
-                {% include "comments/form.html" %}
+                {% if not item.is_rejected %}{% include "comments/form.html" %}{% endif %}
             </section>
         {% else %}
             {% include "common/widgets/join.html" %}

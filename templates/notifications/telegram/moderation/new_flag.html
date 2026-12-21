@@ -1,1 +1,8 @@
-🚩 <b>{{ flag.get_reason_display }}</b> · <a href="{{ settings.APP_HOST }}{{ flag.item.get_absolute_url }}">{{ flag.item.title_with_prefix|truncatewords:200 }}</a> · от <a href="{{ settings.APP_HOST }}{{ flag.user.get_absolute_url }}">{{ flag.user.full_name|default:flag.user.slug|truncatewords:200 }}</a>{% if flag.comment %} · {{ flag.comment|truncatewords:100|truncatechars:200 }}{% endif %} · <a href="{{ settings.APP_HOST }}{% url "godmode_edit_model" "flags" flag.id %}">Разобрать</a>
+{% with author=flag.item.author reporter=flag.user %}🚩 <a href="{{ settings.APP_HOST }}{{ reporter.get_absolute_url }}">{{ reporter.full_name|default:reporter.slug }}</a> пожаловался на пост по причине: <b>{{ flag.get_reason_display }}</b>{% if flag.comment %}
+
+<blockquote>{{ flag.comment }}</blockquote>{% endif %}
+
+↗ <b><a href="{{ settings.APP_HOST }}{{ flag.item.get_absolute_url }}">{{ flag.item.title_with_prefix }}</a></b>
+
+Автор поста: <a href="{{ settings.APP_HOST }}{{ author.get_absolute_url }}">{{ author.full_name|default:author.slug }}</a> (репутация {{ author.rating|rating }}){% if author.telegram_data.username %} · <a href="https://t.me/{{ author.telegram_data.username }}">@{{ author.telegram_data.username }}</a>{% elif author.telegram_id %} · <a href="tg://user?id={{ author.telegram_id }}">Telegram</a>{% endif %}
+Автор жалобы: <a href="{{ settings.APP_HOST }}{{ reporter.get_absolute_url }}">{{ reporter.full_name|default:reporter.slug }}</a> (репутация {{ reporter.rating|rating }}){% if reporter.telegram_data.username %} · <a href="https://t.me/{{ reporter.telegram_data.username }}">@{{ reporter.telegram_data.username }}</a>{% elif reporter.telegram_id %} · <a href="tg://user?id={{ reporter.telegram_id }}">Telegram</a>{% endif %}{% endwith %}

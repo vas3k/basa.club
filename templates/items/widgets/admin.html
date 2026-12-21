@@ -2,15 +2,17 @@
     <div class="item-manage-title">Админить</div>
 
     <div class="stack action-list">
-        {% if item.visibility == "draft" %}
+        {% if not item.is_rejected %}
+            {% if item.visibility == "draft" %}
+                <a href="{% url "item_edit" item.id %}" class="button">
+                    <i class="fas fa-paper-plane"></i> Опубликовать
+                </a>
+            {% endif %}
+
             <a href="{% url "item_edit" item.id %}" class="button">
-                <i class="fas fa-paper-plane"></i> Опубликовать
+                <i class="fas fa-pen"></i> Редактировать
             </a>
         {% endif %}
-
-        <a href="{% url "item_edit" item.id %}" class="button">
-            <i class="fas fa-pen"></i> Редактировать
-        </a>
 
         <a href="{% url "godmode_action" "items" item.id "moderate" %}" class="button">
             <i class="fas fa-flag"></i> Модерировать

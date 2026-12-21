@@ -20,6 +20,8 @@ from notifications import notification
 @require_POST
 def create_comment(request, item_id):
     item = get_object_or_404(Item.objects_for_user(request.user), id=item_id)
+    if item.is_rejected:
+        return redirect(item.get_absolute_url())
     is_reply = bool(request.POST.get("reply_to"))
     form = ReplyForm(request.POST, item=item) if is_reply else CommentForm(request.POST, item=item)
 

@@ -25,7 +25,7 @@
                 {% include "comments/widgets/delete.html" %}
             {% endif %}
         </div>
-        {% if request.user.is_authenticated %}
+        {% if request.user.is_authenticated and not item.is_rejected %}
             <button type="button" class="comment-action comment-reply-action" data-behavior="toggle" data-target="#reply-form-{{ comment.id }}">
                 <i class="fas fa-reply"></i> Ответить
             </button>
@@ -40,7 +40,7 @@
         </div>
     {% endif %}
 
-    {% if request.user.is_authenticated %}
+    {% if request.user.is_authenticated and not item.is_rejected %}
         {% if reply_form %}
             {% with open_reply_to=reply_form.reply_to.value %}
                 <form method="post"

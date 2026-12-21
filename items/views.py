@@ -301,6 +301,8 @@ def compose_item(request, item_id=None):
         item = get_object_or_404(Item.objects, id=item_id)
         if item.author_id != request.user.id and not request.user.is_moderator:
             raise Http404()
+        if item.is_rejected:
+            return redirect(item.get_absolute_url())
     old = copy(item)
 
     initial = {}
@@ -328,7 +330,6 @@ def compose_item(request, item_id=None):
             item = form.save(commit=False)
             if publishing:
                 item.visibility = Item.VISIBILITY_VISIBLE
-                item.moderator_comment = None
                 if first_publication:
                     item.published_at = timezone.now()
             elif old.visibility != Item.VISIBILITY_DRAFT:
