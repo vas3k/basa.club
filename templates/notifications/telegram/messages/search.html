@@ -1,0 +1,18 @@
+{% with country_id=country.id|default:"everywhere" city_id=city.id|default:"everywhere" %}
+{% if subcategory %}
+    {% url "listing_subcategory" country_id city_id category.id subcategory.id as path %}
+{% elif category %}
+    {% url "listing_category" country_id city_id category.id as path %}
+{% elif city %}
+    {% url "listing" country_id city_id as path %}
+{% elif country %}
+    {% url "country_index" country_id as path %}
+{% else %}
+    {% url "index" as path %}
+{% endif %}
+{% if items %}🔎 <b>Вот что нашлось на Базе:</b>
+{% for item in items %}
+• <a href="{{ settings.APP_HOST }}{{ item.get_absolute_url }}">{{ item.title }}</a>{% endfor %}
+
+{% endif %}Загляните в <a href="{{ settings.APP_HOST }}{{ path }}">Вастрик Базу{% if city %} · {{ city.name }}{% elif country %} · {{ country.name }}{% endif %}{% if category %} · {{ category.name }}{% endif %}{% if subcategory %} · {{ subcategory.name }}{% endif %}</a>.
+{% endwith %}

@@ -9,6 +9,7 @@ from uuid import uuid4
 from django.conf import settings
 from django.core.cache import cache
 from django.db import DatabaseError, close_old_connections, transaction
+from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import strip_tags
@@ -18,6 +19,7 @@ from telegram.error import BadRequest, TelegramError
 from bot.config import BOT_PAGE_URL
 from common.ai.item_parser import ItemParsingError, parse_item
 from counters import counters
+from geo.models import GeoCity, GeoCountry
 from items.forms import ItemForm
 from items.models import Item
 from notifications import notification
@@ -30,20 +32,67 @@ log = logging.getLogger(__name__)
 DRAFT_TIMEOUT = 60 * 60 * 24
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 PARSING_SLOTS = asyncio.Semaphore(4)
+OFF_TOPIC = "🤷 Тут ни объявления, ни запроса. В Базу мемов пока не принимаю."
 
 
-def prepare_listing(author, text):
+def prepare_listing(author, text, mode=None, requester_id=None):
     close_old_connections()
     try:
         try:
-            fields = parse_item(text, author)
+            fields = parse_item(text, author, mode=mode)
         except ItemParsingError as error:
-            return None, str(error)
+            return None, OFF_TOPIC if mode else str(error)
         except Exception:
             log.exception("item parse failed")
             return None, "Не получилось разобрать сообщение. Попробуйте ещё раз."
 
         close_old_connections()
+
+        if "query" in fields:
+            if mode == "add":
+                return None, "В группе «Ищу» не публикую. Ответьте на вопрос командой /search или напишите мне в личку."
+
+            country = GeoCountry.objects.filter(id=fields["country"]).first() if fields["country"] else None
+            city_name = (fields["city"] or "").strip()
+            if not country and not city_name:
+                requester = author
+                if requester_id and str(requester_id) != author.telegram_id:
+                    requester = User.objects.filter(telegram_id=str(requester_id)).first() or author
+                if requester.country:
+                    country = GeoCountry.objects.filter(name__iexact=requester.country).first()
+                city_name = requester.city or ""
+
+            city = None
+            if city_name:
+                cities = GeoCity.objects.filter(Q(name__iexact=city_name) | Q(id__iexact=city_name))
+                if country:
+                    cities = cities.filter(country=country)
+                city = cities.first()
+                if city:
+                    country = city.country
+
+            category = fields["category"]
+            subcategory = fields["subcategory"]
+            offers = Item.visible_objects().exclude(prefix=Item.PREFIX_ASK)
+            if country:
+                offers = offers.filter(country=country)
+            if city:
+                offers = offers.filter(Q(city=city) | Q(city__isnull=True))
+            if category:
+                offers = offers.filter(category=category)
+            if subcategory:
+                offers = offers.filter(subcategory=subcategory)
+
+            results = search.filter_items(offers, fields["query"]).order_by("-search_rank", "-rating", "-published_at")
+            html = render_html_message(
+                "notifications/telegram/messages/search.html",
+                items=list(results[:5]),
+                country=country,
+                city=city,
+                category=category,
+                subcategory=subcategory,
+            )
+            return {"html": html}, ""
 
         missing = fields.pop("missing", "")
         data = {
@@ -169,15 +218,52 @@ async def command_add(update, context):
 
     comment = " ".join(context.args or []).strip()
     source = message.reply_to_message
-    if message.chat.type != "private" and source is None:
+    if message.chat.type != "private" and source is None and not comment:
         await message.reply_text(
-            "Ответьте командой /add на сообщение с рекомендацией. "
+            "Напишите /add и текст рекомендации или ответьте командой /add на сообщение. "
             "После команды можно дописать свой комментарий."
         )
         return
 
     content = (source.text or source.caption or "").strip() if source else comment
-    await answer_listing(message, source or message, content, comment if source else "")
+    mode = "add" if message.chat.type != "private" else None
+    await answer_listing(message, source or message, content, comment if source else "", mode=mode)
+
+
+async def command_search(update, context):
+    message = update.message
+    if not message or not message.from_user or message.from_user.is_bot:
+        return
+
+    content = " ".join(context.args or []).strip()
+    source = message if content else message.reply_to_message
+    if source and not content:
+        content = (source.text or source.caption or "").strip()
+    if not content:
+        await message.reply_text("Напишите /search репетитор в Берлине или ответьте командой /search на вопрос.")
+        return
+    await answer_listing(message, source, content, mode="search")
+
+
+async def group_reply(update, context):
+    message = update.message
+    if not message or not message.from_user or message.from_user.is_bot:
+        return
+
+    source = message.reply_to_message
+    if not source:
+        return
+    if source.from_user and source.from_user.id == context.bot.id:
+        await answer_listing(message, message, (message.text or message.caption or "").strip(), mode="auto")
+        return
+
+    entities = message.parse_entities() if message.text else message.parse_caption_entities()
+    mention = "@" + context.bot.username.lower()
+    if not any(entity.type == "mention" and text.lower() == mention for entity, text in entities.items()):
+        return
+
+    content = (source.text or source.caption or "").strip()
+    await answer_listing(message, source, content, mode="auto")
 
 
 async def private_message(update, context):
@@ -187,15 +273,15 @@ async def private_message(update, context):
     await answer_listing(message, message, (message.text or message.caption or "").strip())
 
 
-async def answer_listing(message, source, content, comment=""):
-    if not content and not comment:
-        await message.reply_text("В сообщении нет текста, из которого можно собрать объявление.")
+async def answer_listing(message, source, content, comment="", mode=None):
+    if not content and (mode or not comment):
+        await message.reply_text(OFF_TOPIC if mode else "В сообщении нет текста, из которого можно собрать объявление.")
         return
 
     author = await User.objects.filter(telegram_id=str(message.from_user.id)).afirst()
     if author is None:
         await message.reply_text(
-            "Сначала привяжите бота к аккаунту Базы, потом пришлите рекомендацию ещё раз.\n"
+            "Сначала привяжите бота к аккаунту Базы, потом повторите запрос.\n"
             f"{BOT_PAGE_URL}"
         )
         return
@@ -204,32 +290,36 @@ async def answer_listing(message, source, content, comment=""):
         await message.reply_text("Вы забанены и не можете добавлять объявления.")
         return
 
-    chat_names = []
-    for candidate in (source, message):
-        origin = candidate.forward_origin
-        origin_chat = getattr(origin, "sender_chat", None) or getattr(origin, "chat", None)
-        for chat in (origin_chat, candidate.chat):
-            if chat and chat.type != "private" and chat.title and chat.title not in chat_names:
-                chat_names.append(chat.title)
+    if mode:
+        text = json.dumps({"message": content, "chat": message.chat.title, "comment": comment}, ensure_ascii=False)
+    else:
+        chat_names = []
+        for candidate in (source, message):
+            origin = candidate.forward_origin
+            origin_chat = getattr(origin, "sender_chat", None) or getattr(origin, "chat", None)
+            for chat in (origin_chat, candidate.chat):
+                if chat and chat.type != "private" and chat.title and chat.title not in chat_names:
+                    chat_names.append(chat.title)
 
-    blocks = []
-    if chat_names:
-        blocks.append("Чат: " + ", ".join(chat_names))
-    if comment:
-        blocks.append("Комментарий того, кто добавляет:\n" + comment)
-    if content:
-        blocks.append("Сообщение:\n" + content)
-    text = "\n\n".join(blocks)
+        blocks = []
+        if chat_names:
+            blocks.append("Чат: " + ", ".join(chat_names))
+        if comment:
+            blocks.append("Комментарий того, кто добавляет:\n" + comment)
+        if content:
+            blocks.append("Сообщение:\n" + content)
+        text = "\n\n".join(blocks)
 
     await message.reply_chat_action("typing")
     progress = await message.reply_text("🤔 Посмотрим, парсю сообщение...")
 
     try:
         async with PARSING_SLOTS:
-            preview, error = await asyncio.to_thread(prepare_listing, author, text)
+            requester_id = source.from_user.id if source.from_user else None
+            preview, error = await asyncio.to_thread(prepare_listing, author, text, mode, requester_id)
     except Exception:
         log.exception("item preview failed")
-        await message.reply_text("Не получилось подготовить карточку. Попробуйте ещё раз.")
+        await message.reply_text("Не получилось обработать сообщение. Попробуйте ещё раз.")
         return
     finally:
         try:
@@ -238,6 +328,13 @@ async def answer_listing(message, source, content, comment=""):
             log.warning("Could not delete parsing message")
     if error:
         await message.reply_text(error[:2000])
+        return
+
+    if "token" not in preview:
+        await message.reply_text(
+            preview["html"], parse_mode="HTML", link_preview_options=NO_PREVIEW,
+            reply_to_message_id=source.message_id, allow_sending_without_reply=True,
+        )
         return
 
     token = preview["token"]
@@ -302,6 +399,12 @@ async def draft_callback(update, context):
         return
     if not query.from_user or str(query.from_user.id) != str(stored["telegram_id"]):
         await query.answer("Это не ваша карточка", show_alert=True)
+        return
+
+    if action == "post" and stored["fields"].get("prefix") == Item.PREFIX_ASK and (
+        not query.message or query.message.chat.type != "private"
+    ):
+        await query.answer("В группе «Ищу» не публикую. Используйте /search.", show_alert=True)
         return
 
     await query.answer()

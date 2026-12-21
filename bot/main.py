@@ -28,6 +28,13 @@ def main() -> None:
     application.add_handler(CommandHandler("start", auth.command_start, filters.ChatType.PRIVATE))
     application.add_handler(CommandHandler("help", help.command_help, filters.ChatType.PRIVATE))
     application.add_handler(CommandHandler("add", items.command_add, filters.UpdateType.MESSAGE, block=False))
+    application.add_handler(CommandHandler("search", items.command_search, filters.UpdateType.MESSAGE, block=False))
+    application.add_handler(MessageHandler(
+        filters.UpdateType.MESSAGE & filters.ChatType.GROUPS & filters.REPLY & ~filters.COMMAND
+        & (filters.TEXT | filters.CAPTION),
+        items.group_reply,
+        block=False,
+    ))
     application.add_handler(MessageHandler(
         filters.UpdateType.MESSAGE & filters.ChatType.PRIVATE & (filters.TEXT | filters.CAPTION) & ~filters.COMMAND,
         items.private_message,
