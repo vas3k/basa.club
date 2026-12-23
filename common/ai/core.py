@@ -5,7 +5,7 @@ from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from openai import OpenAI
 
-OPENAI_MODEL_SMART = "gpt-6.1-sol"
+OPENAI_MODEL_SMART = "gpt-6.1-terra"
 OPENAI_MODEL_DUMB = "gpt-6-luna"
 
 
